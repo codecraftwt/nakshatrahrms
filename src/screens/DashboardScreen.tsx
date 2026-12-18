@@ -58,26 +58,23 @@ export const DashboardScreen = ({ navigation }: any) => {
     user?.employee?.allow_mobile_attendance ??
     true;
 
-  const canPunchIn =
-    dashboardData?.can_punch_in ??
-    statusData?.can_punch_in ??
-    true;
-
-  const canPunchOut =
-    dashboardData?.can_punch_out ??
-    statusData?.can_punch_out ??
-    true;
+  const rulesList = dashboardData?.employee?.attendance_rules;
+  const attendanceRulesText =
+    Array.isArray(rulesList) && rulesList.length > 0
+      ? rulesList.join(', ')
+      : 'Biometric, Manual';
 
   const sessions = routeData?.attendance_sessions || [];
   const ongoingSession = sessions.find((s: any) => !s.attendance?.check_out) || sessions[sessions.length - 1];
   const isTrackingActive = !!sessions.find((s: any) => !s.attendance?.check_out);
 
-  const isCheckedIn = dashboardData?.attendance_state === 'checked_in' ||
-    dashboardData?.can_punch_out ||
+  const isCheckedIn =
+    dashboardData?.attendance_state === 'checked_in' ||
+    !!dashboardData?.can_punch_out ||
     statusData?.state === 'checked_in' ||
-    statusData?.can_punch_out ||
+    !!statusData?.can_punch_out ||
     (statusData?.has_punched_in_today && !statusData?.has_punched_out_today) ||
-    isTrackingActive;
+    (statusData?.open_attendance?.status === 'checked_in' && statusData?.open_attendance?.date === statusData?.date);
 
   const formatTime = (time: number | undefined) => {
     if (time === undefined || time === null) return '';
@@ -262,7 +259,7 @@ export const DashboardScreen = ({ navigation }: any) => {
           </Text>
           <Text style={styles.punchSubStatus}>
             {!allowMobileAttendance
-              ? 'Your attendance rule is Biometric, Manual. Punching from the mobile app is disabled.'
+              ? `Your attendance rule is ${attendanceRulesText}. Punching from the mobile app is disabled.`
               : (isCheckedIn
                 ? `You have worked ${getSafeHours(dashboardData?.hours_today).toFixed(1)} hours today.`
                 : "You haven't punched in yet today.")}
@@ -277,29 +274,13 @@ export const DashboardScreen = ({ navigation }: any) => {
                   setAlertModalConfig({
                     visible: true,
                     title: 'Mobile Punch Not Allowed',
-                    message: 'You are not allowed to punch in or out from the Mobile App because your attendance rule is Biometric, Manual.',
+                    message: `You are not allowed to punch in or out from the Mobile App because your attendance rule is ${attendanceRulesText}.`,
                   });
                   return;
                 }
                 if (isCheckedIn) {
-                  if (!canPunchOut) {
-                    setAlertModalConfig({
-                      visible: true,
-                      title: 'Cannot Punch Out',
-                      message: 'Punch out is currently not allowed for your attendance status.',
-                    });
-                    return;
-                  }
                   navigation.navigate('LiveTrackingScreen');
                 } else {
-                  if (!canPunchIn) {
-                    setAlertModalConfig({
-                      visible: true,
-                      title: 'Cannot Punch In',
-                      message: 'Punch in is currently not allowed for your attendance status.',
-                    });
-                    return;
-                  }
                   navigation.navigate('PunchInScreen');
                 }
               }}

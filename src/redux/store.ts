@@ -13,7 +13,7 @@ import expenseReducer from './slice/expenseSlice';
 import birthdayReducer from './slice/birthdaySlice';
 import holidayReducer from './slice/holidaySlice';
 import regularisationReducer from './slice/regularisationSlice';
-const rootReducer = combineReducers({
+const appReducer = combineReducers({
   auth: getPersistedReducer('auth', authReducer),
   dashboard: dashboardReducer,
   profile: profileReducer,
@@ -27,6 +27,18 @@ const rootReducer = combineReducers({
   holiday: holidayReducer,
   regularisation: regularisationReducer,
 });
+
+const rootReducer = (state: ReturnType<typeof appReducer> | undefined, action: any) => {
+  if (action.type === 'auth/logout' && state) {
+    return appReducer(
+      {
+        auth: state.auth,
+      } as ReturnType<typeof appReducer>,
+      action
+    );
+  }
+  return appReducer(state, action);
+};
 export const store = configureStore({
   reducer: rootReducer,
   middleware: getDefaultMiddleware =>

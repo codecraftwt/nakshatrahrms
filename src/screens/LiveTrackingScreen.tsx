@@ -15,7 +15,8 @@ import { launchCamera, CameraOptions } from 'react-native-image-picker';
 import { ActivityIndicator } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../redux/store';
-import { postPunchOut, fetchGeoFencing } from '../redux/slice/attendanceSlice';
+import { postPunchOut, fetchGeoFencing, fetchAttendanceStatus } from '../redux/slice/attendanceSlice';
+import { fetchDashboardSummary } from '../redux/slice/dashboardSlice';
 import { fetchLiveKm, fetchKmSummary, fetchRouteData } from '../redux/slice/trackingSlice';
 import { getDistanceInMeters } from '../utils/distance';
 import Geolocation from 'react-native-geolocation-service';
@@ -45,12 +46,19 @@ export const LiveTrackingScreen = ({ navigation }: any) => {
     user?.employee?.allow_mobile_attendance ??
     true;
 
-  const canPunchOut =
-    dashboardData?.can_punch_out ??
-    statusData?.can_punch_out ??
-    true;
+  const isLiveTrackingDisabled =
+    user?.track_live_location === false ||
+    dashboardData?.employee?.track_live_location === false;
+
+  const rulesList = dashboardData?.employee?.attendance_rules;
+  const attendanceRulesText =
+    Array.isArray(rulesList) && rulesList.length > 0
+      ? rulesList.join(', ')
+      : 'Biometric, Manual';
 
   React.useEffect(() => {
+    dispatch(fetchDashboardSummary());
+    dispatch(fetchAttendanceStatus());
     dispatch(fetchGeoFencing());
     dispatch(fetchLiveKm());
     dispatch(fetchKmSummary('today,month'));
@@ -213,15 +221,7 @@ export const LiveTrackingScreen = ({ navigation }: any) => {
     if (!allowMobileAttendance) {
       showAlert(
         'Mobile Attendance Restricted',
-        'You are not allowed to punch out from the Mobile App because your attendance rule is Biometric, Manual.'
-      );
-      return;
-    }
-
-    if (!canPunchOut) {
-      showAlert(
-        'Cannot Punch Out',
-        'Punch out is currently not allowed for your attendance status.'
+        `You are not allowed to punch out from the Mobile App because your attendance rule is ${attendanceRulesText}.`
       );
       return;
     }
@@ -230,7 +230,7 @@ export const LiveTrackingScreen = ({ navigation }: any) => {
     try {
       let base64Selfie = selfieBase64;
 
-      if (user?.track_live_location === false) {
+      if (isLiveTrackingDisabled) {
         if (!base64Selfie) {
           setPipAllowed(false);
           const options: CameraOptions = {
@@ -333,6 +333,10 @@ export const LiveTrackingScreen = ({ navigation }: any) => {
         // Comprehensive fallback for attendance_id since routeData may not have it instantly
         const attendanceId = ongoingSession?.attendance_id ||
           ongoingSession?.attendance?.id ||
+          statusData?.open_attendance?.attendance_id ||
+          statusData?.open_attendance?.id ||
+          dashboardData?.today_attendance?.attendance_id ||
+          dashboardData?.today_attendance?.id ||
           dashboardData?.attendance_id ||
           dashboardData?.id ||
           statusData?.attendance_id ||
@@ -458,9 +462,9 @@ export const LiveTrackingScreen = ({ navigation }: any) => {
           <Icon name="arrow-left" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {user?.track_live_location !== false ? 'Live tracking' : 'Punch Out'}
+          {!isLiveTrackingDisabled ? 'Live tracking' : 'Punch Out'}
         </Text>
-        {user?.track_live_location !== false && (
+        {!isLiveTrackingDisabled && (
           <View style={styles.recordingBadge}>
             <Text style={styles.recordingText}>● Recording</Text>
           </View>
@@ -468,7 +472,7 @@ export const LiveTrackingScreen = ({ navigation }: any) => {
       </View>
 
       <KeyboardAwareScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={true} enableOnAndroid={true} extraScrollHeight={20}>
-        {user?.track_live_location !== false ? (
+        {!isLiveTrackingDisabled ? (
           <>
             {renderMap(false)}
             <Modal visible={isMapExpanded} animationType="slide" transparent={false} onRequestClose={() => setIsMapExpanded(false)}>

@@ -42,6 +42,7 @@ let lastLocationCallbackTime = 0; // watchdog timer to detect watchPosition stal
 let lastSyncAttemptTime = 0;
 const retryCounts = new Map<string, number>(); // track retry attempts per offline point id
 let hasShownBatteryPrompt = false; // track if we already showed the battery alert this session
+let startTrackingPromise: Promise<void> | null = null; // mutex to prevent concurrent foreground service starts
 
 const { PipModule, BgLocationModule } = NativeModules;
 
@@ -865,83 +866,96 @@ export const LocationService = {
    * Android → Foreground Service running native watchPosition internally
    */
   startTracking: async (): Promise<void> => {
-    // Check if Location Services (GPS) are enabled globally
-    const gpsEnabled = await LocationService.isLocationServicesEnabled();
-    if (!gpsEnabled) {
-      await LocationService.promptEnableLocationServices();
-      console.warn('[LocationService] startTracking aborted — GPS/Location services not enabled');
-      return;
+    if (startTrackingPromise) {
+      console.log('[LocationService] startTracking already in progress, awaiting existing call');
+      return startTrackingPromise;
     }
 
-    const hasPerms = await LocationService.requestPermissions();
-    if (!hasPerms) {
-      console.warn('[LocationService] startTracking aborted — permissions not granted');
-      return;
-    }
+    startTrackingPromise = (async () => {
+      try {
+        // Check if Location Services (GPS) are enabled globally
+        const gpsEnabled = await LocationService.isLocationServicesEnabled();
+        if (!gpsEnabled) {
+          await LocationService.promptEnableLocationServices();
+          console.warn('[LocationService] startTracking aborted — GPS/Location services not enabled');
+          return;
+        }
 
-    // Reset filter state for a fresh tracking session
-    lastRecordedPoint = null;
-    consecutiveSpeedRejects = 0;
-    isTrackingStopped = false;
-    lastLocationCallbackTime = Date.now();
-    lastSyncAttemptTime = Date.now();
-    resetKalmanFilter();
+        const hasPerms = await LocationService.requestPermissions();
+        if (!hasPerms) {
+          console.warn('[LocationService] startTracking aborted — permissions not granted');
+          return;
+        }
 
-    // Trigger sync of any existing offline points immediately when tracking starts
-    console.log('[LocationService] startTracking: Triggering immediate offline queue sync...');
-    processQueue().catch((e) =>
-      console.warn('[LocationService] processQueue error during startTracking:', e)
-    );
+        // Reset filter state for a fresh tracking session
+        lastRecordedPoint = null;
+        consecutiveSpeedRejects = 0;
+        isTrackingStopped = false;
+        lastLocationCallbackTime = Date.now();
+        lastSyncAttemptTime = Date.now();
+        resetKalmanFilter();
+
+        // Trigger sync of any existing offline points immediately when tracking starts
+        console.log('[LocationService] startTracking: Triggering immediate offline queue sync...');
+        processQueue().catch((e) =>
+          console.warn('[LocationService] processQueue error during startTracking:', e)
+        );
 
 
-    // ── iOS ────────────────────────────────────────────────────────────────
-    if (Platform.OS === 'ios') {
-      // Clear any existing watch first to prevent subscription leaks
-      if (iosWatchId !== null) {
-        console.log('[LocationService] iOS: clearing stale watch before restart');
-        Geolocation.clearWatch(iosWatchId);
-        iosWatchId = null;
-      }
-
-      iosWatchId = Geolocation.watchPosition(
-        async (position) => {
-          try {
-            await handleLocationUpdate(position);
-          } catch (err) {
-            console.warn('[LocationService] iOS: handleLocationUpdate error:', err);
+        // ── iOS ────────────────────────────────────────────────────────────────
+        if (Platform.OS === 'ios') {
+          // Clear any existing watch first to prevent subscription leaks
+          if (iosWatchId !== null) {
+            console.log('[LocationService] iOS: clearing stale watch before restart');
+            Geolocation.clearWatch(iosWatchId);
+            iosWatchId = null;
           }
-        },
-        (error) => {
-          console.warn('[LocationService] iOS: watchPosition error:', error);
-        },
-        {
-          enableHighAccuracy: true,
-          distanceFilter: 10,                     // fire every ~10m of real movement
-          allowsBackgroundLocationUpdates: true,   // required for iOS background tracking
-          showsBackgroundLocationIndicator: true,  // blue status-bar indicator (required by Apple)
-          useSignificantChanges: false,            // false = fine-grained; true = cell-tower only
-        },
-      );
 
-      console.log('[LocationService] iOS: watchPosition started, id:', iosWatchId);
-      return;
-    }
+          iosWatchId = Geolocation.watchPosition(
+            async (position) => {
+              try {
+                await handleLocationUpdate(position);
+              } catch (err) {
+                console.warn('[LocationService] iOS: handleLocationUpdate error:', err);
+              }
+            },
+            (error) => {
+              console.warn('[LocationService] iOS: watchPosition error:', error);
+            },
+            {
+              enableHighAccuracy: true,
+              distanceFilter: 10,                     // fire every ~10m of real movement
+              allowsBackgroundLocationUpdates: true,   // required for iOS background tracking
+              showsBackgroundLocationIndicator: true,  // blue status-bar indicator (required by Apple)
+              useSignificantChanges: false,            // false = fine-grained; true = cell-tower only
+            },
+          );
 
-    // ── Android ───────────────────────────────────────────────────────────
-    if (BackgroundService.isRunning()) {
-      console.log('[LocationService] Android: already running');
-      return;
-    }
+          console.log('[LocationService] iOS: watchPosition started, id:', iosWatchId);
+          return;
+        }
 
-    try {
-      await BackgroundService.start(trackingTask, serviceOptions);
-      if (BgLocationModule?.startService) {
-        await BgLocationModule.startService();
+        // ── Android ───────────────────────────────────────────────────────────
+        if (BackgroundService.isRunning()) {
+          console.log('[LocationService] Android: already running');
+          return;
+        }
+
+        try {
+          await BackgroundService.start(trackingTask, serviceOptions);
+          if (BgLocationModule?.startService) {
+            await BgLocationModule.startService();
+          }
+          console.log('[LocationService] Android: foreground service started');
+        } catch (e) {
+          console.warn('[LocationService] Android: failed to start foreground service:', e);
+        }
+      } finally {
+        startTrackingPromise = null;
       }
-      console.log('[LocationService] Android: foreground service started');
-    } catch (e) {
-      console.warn('[LocationService] Android: failed to start foreground service:', e);
-    }
+    })();
+
+    return startTrackingPromise;
   },
 
   // ── stopTracking ──────────────────────────────────────────────────────────

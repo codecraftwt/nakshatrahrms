@@ -50,6 +50,9 @@ export const fetchTodayAttendance = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const response = await api.get('/attendance/today');
+      if (response.data?.status === false) {
+        return rejectWithValue(response.data?.message || 'Failed to fetch attendance');
+      }
       return response.data;
     } catch (error: any) {
       console.log('Attendance Error:', error?.response?.data || error.message);
@@ -63,6 +66,9 @@ export const fetchAttendanceStatus = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const response = await api.get('/attendance/status');
+      if (response.data?.status === false) {
+        return rejectWithValue(response.data?.message || 'Failed to fetch attendance status');
+      }
       return response.data;
     } catch (error: any) {
       console.log('Attendance Status Error:', error?.response?.data || error.message);
@@ -76,6 +82,9 @@ export const fetchAttendanceHistory = createAsyncThunk(
   async (month: string, { rejectWithValue }) => {
     try {
       const response = await api.get(`/attendance/history?month=${month}`);
+      if (response.data?.status === false) {
+        return rejectWithValue(response.data?.message || 'Failed to fetch attendance history');
+      }
       return response.data;
     } catch (error: any) {
       console.log('Attendance History Error:', error?.response?.data || error.message);
@@ -89,6 +98,9 @@ export const fetchAttendanceSummary = createAsyncThunk(
   async (month: string, { rejectWithValue }) => {
     try {
       const response = await api.get(`/attendance/summary?month=${month}`);
+      if (response.data?.status === false) {
+        return rejectWithValue(response.data?.message || 'Failed to fetch attendance summary');
+      }
       return response.data;
     } catch (error: any) {
       console.log('Attendance Summary Error:', error?.response?.data || error.message);
@@ -134,6 +146,9 @@ export const fetchGeoFencing = createAsyncThunk(
   async (_, { rejectWithValue }) => {
     try {
       const response = await api.get('/employee/geo-fencing');
+      if (response.data?.status === false) {
+        return rejectWithValue(response.data?.message || 'Failed to fetch geo-fencing data');
+      }
       return response.data;
     } catch (error: any) {
       console.log('Geo-Fencing Error:', error?.response?.data || error.message);
@@ -220,6 +235,13 @@ const attendanceSlice = createSlice({
       })
       .addCase(postPunchIn.fulfilled, (state) => {
         state.punchInLoading = false;
+        if (state.statusData) {
+          state.statusData.state = 'checked_in';
+          state.statusData.has_punched_in_today = true;
+          state.statusData.has_punched_out_today = false;
+          state.statusData.can_punch_in = false;
+          state.statusData.can_punch_out = true;
+        }
       })
       .addCase(postPunchIn.rejected, (state, action) => {
         state.punchInLoading = false;
@@ -232,6 +254,12 @@ const attendanceSlice = createSlice({
       })
       .addCase(postPunchOut.fulfilled, (state) => {
         state.punchOutLoading = false;
+        if (state.statusData) {
+          state.statusData.state = 'checked_out';
+          state.statusData.has_punched_out_today = true;
+          state.statusData.can_punch_in = true;
+          state.statusData.can_punch_out = false;
+        }
       })
       .addCase(postPunchOut.rejected, (state, action) => {
         state.punchOutLoading = false;

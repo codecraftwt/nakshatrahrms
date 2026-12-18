@@ -28,18 +28,21 @@ export const PunchInScreen = ({ navigation }: any) => {
   const { user } = useSelector((state: RootState) => state.auth);
   const { geoFencingData, statusData } = useSelector((state: RootState) => state.attendance);
   const { data: dashboardData } = useSelector((state: RootState) => state.dashboard);
-  const isLiveTrackingDisabled = user?.track_live_location === false;
+  const isLiveTrackingDisabled =
+    user?.track_live_location === false ||
+    dashboardData?.employee?.track_live_location === false;
+
+  const rulesList = dashboardData?.employee?.attendance_rules;
+  const attendanceRulesText =
+    Array.isArray(rulesList) && rulesList.length > 0
+      ? rulesList.join(', ')
+      : 'Biometric, Manual';
 
   const allowMobileAttendance =
     dashboardData?.allow_mobile_attendance ??
     dashboardData?.employee?.allow_mobile_attendance ??
     statusData?.allow_mobile_attendance ??
     user?.employee?.allow_mobile_attendance ??
-    true;
-
-  const canPunchIn =
-    dashboardData?.can_punch_in ??
-    statusData?.can_punch_in ??
     true;
   
   const isTargetDevice = Platform.OS === 'android' && ['vivo', 'oppo', 'oneplus'].includes(String(Platform.constants.Brand || Platform.constants.Manufacturer || '').toLowerCase());
@@ -144,15 +147,7 @@ export const PunchInScreen = ({ navigation }: any) => {
     if (!allowMobileAttendance) {
       showAlert(
         'Mobile Attendance Restricted',
-        'You are not allowed to punch in from the Mobile App because your attendance rule is Biometric, Manual.'
-      );
-      return;
-    }
-
-    if (!canPunchIn) {
-      showAlert(
-        'Cannot Punch In',
-        'Punch in is currently not allowed for your attendance status.'
+        `You are not allowed to punch in from the Mobile App because your attendance rule is ${attendanceRulesText}.`
       );
       return;
     }
@@ -211,15 +206,7 @@ export const PunchInScreen = ({ navigation }: any) => {
     if (!allowMobileAttendance) {
       showAlert(
         'Mobile Attendance Restricted',
-        'You are not allowed to punch in from the Mobile App because your attendance rule is Biometric, Manual.'
-      );
-      return;
-    }
-
-    if (!canPunchIn) {
-      showAlert(
-        'Cannot Punch In',
-        'Punch in is currently not allowed for your attendance status.'
+        `You are not allowed to punch in from the Mobile App because your attendance rule is ${attendanceRulesText}.`
       );
       return;
     }
@@ -329,7 +316,7 @@ export const PunchInScreen = ({ navigation }: any) => {
 
       // ── Step 5: Start background tracking AFTER punch in succeeds ────────────
       let trackingStarted = false;
-      if (user?.track_live_location !== false) {
+      if (!isLiveTrackingDisabled) {
         try {
           await LocationService.startTracking();
           trackingStarted = true;
@@ -382,7 +369,7 @@ export const PunchInScreen = ({ navigation }: any) => {
         <View style={[styles.bannerContainer, { backgroundColor: colors.dangerBg, borderColor: colors.danger }]}>
           <Icon name="lock-alert-outline" size={20} color={colors.danger} style={styles.bannerIcon} />
           <Text style={[styles.bannerText, { color: colors.danger }]}>
-            You are not allowed to punch in from the Mobile App because your attendance rule is Biometric, Manual.
+            You are not allowed to punch in from the Mobile App because your attendance rule is {attendanceRulesText}.
           </Text>
         </View>
       )}

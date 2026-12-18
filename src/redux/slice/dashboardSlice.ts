@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../api/axiosInstance';
+import { postPunchIn, postPunchOut } from './attendanceSlice';
 
 interface DashboardState {
   data: any | null;
@@ -52,6 +53,20 @@ const dashboardSlice = createSlice({
       .addCase(fetchDashboardSummary.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload as string;
+      })
+      .addCase(postPunchIn.fulfilled, (state) => {
+        if (state.data) {
+          state.data.attendance_state = 'checked_in';
+          state.data.can_punch_in = false;
+          state.data.can_punch_out = true;
+        }
+      })
+      .addCase(postPunchOut.fulfilled, (state) => {
+        if (state.data) {
+          state.data.attendance_state = 'checked_out';
+          state.data.can_punch_in = true;
+          state.data.can_punch_out = false;
+        }
       });
   },
 });
